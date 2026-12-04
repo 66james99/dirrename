@@ -167,7 +167,7 @@ Examples:
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 
 	if set["basepattern"] {
-		opts.Levels = replaceLevel(opts.Levels, 0, *basePattern)
+		opts = *applyBasePattern(&opts, set, *basePattern)
 	}
 	for i := 0; i < maxParentFlags; i++ {
 		name := fmt.Sprintf("parent%d", i+1)
@@ -256,6 +256,23 @@ func activeProfileName(store *config.File, explicit string) string {
 	return store.DefaultProfile
 }
 
+// applyBasePattern replaces the base pattern level and clears higher parent
+// levels that were not explicitly provided, so unconfigured levels resolve to
+// empty patterns instead of falling back to defaults. An empty pattern means
+// "not configured" and is skipped by the planner.
+func applyBasePattern(opts *config.Options, set map[string]bool, basePattern string) *config.Options {
+	if !set["basepattern"] {
+		return opts
+	}
+	opts.Levels = replaceLevel(opts.Levels, 0, basePattern)
+	for i := 1; i < len(opts.Levels); i++ {
+		if !set[fmt.Sprintf("parent%d", i)] {
+			opts.Levels[i] = ""
+		}
+	}
+	return opts
+}
+
 func replaceLevel(levels []string, index int, value string) []string {
 	for len(levels) <= index {
 		levels = append(levels, "")
@@ -276,10 +293,11 @@ func runDry(root string, opts config.Options, workers int, verbose bool) error {
 
 	var last time.Time
 	res, err := scan.Scan(ctx, scan.Options{
-		Root:       root,
-		Extensions: opts.MediaExtensions,
-		Workers:    workers,
-		SampleRate: opts.SampleRate,
+		Root:         root,
+		Extensions:   opts.MediaExtensions,
+		Workers:      workers,
+		SampleRate:   opts.SampleRate,
+		MaxScanDepth: opts.RenameDepth(),
 	}, func(p scan.Progress) {
 		if !verbose || time.Since(last) < 100*time.Millisecond {
 			return

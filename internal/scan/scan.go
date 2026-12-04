@@ -28,6 +28,9 @@ type Options struct {
 	// dates. 100 reads every file in a directory group; lower values sample.
 	// The default is 10.
 	SampleRate int
+	// MaxScanDepth is the maximum directory depth to scan. Zero means unlimited.
+	// Directory depth starts at the root (0) and increases per nesting level.
+	MaxScanDepth int
 	// DateReader is injectable for tests. It defaults to media.CaptureTime.
 	DateReader func(path string) (time.Time, bool, error)
 }
@@ -150,6 +153,16 @@ func sampleGroup(group []job, rate int) []job {
 	return out
 }
 
+// dirDepth returns the nesting depth of path relative to root. The root itself
+// is depth 0; each subdirectory level increases the depth by one.
+func dirDepth(root, path string) int {
+	rel, err := filepath.Rel(root, path)
+	if err != nil || rel == "." {
+		return 0
+	}
+	return strings.Count(rel, string(filepath.Separator)) + 1
+}
+
 // Scan walks opts.Root and returns the directory tree with capture metadata.
 func Scan(ctx context.Context, opts Options, progress func(Progress)) (*Result, error) {
 	root, err := filepath.Abs(opts.Root)
@@ -201,6 +214,11 @@ func Scan(ctx context.Context, opts Options, progress func(Progress)) (*Result, 
 				return fs.SkipDir
 			}
 			return nil
+		}
+		if d.IsDir() && opts.MaxScanDepth > 0 {
+			if depth := dirDepth(root, path); depth > opts.MaxScanDepth {
+				return fs.SkipDir
+			}
 		}
 		if d.IsDir() {
 			parent := nodes[filepath.Dir(path)]

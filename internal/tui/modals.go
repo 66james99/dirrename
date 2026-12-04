@@ -137,7 +137,7 @@ func (a *App) showSettingsValues(v settingsValues) {
 			errView.SetText(fmt.Sprintf("[red]The TUI edits at most %d levels. Use the config file for deeper trees.[-]", maxLevels))
 			return
 		}
-		vals.Levels = append(vals.Levels, "")
+		vals.Levels = AddParentLevel(vals.Levels)
 		a.showSettingsValues(vals)
 	})
 	form.AddButton("Del", func() {
@@ -146,11 +146,12 @@ func (a *App) showSettingsValues(v settingsValues) {
 			errView.SetText("[red]" + tview.Escape(err.Error()) + "[-]")
 			return
 		}
-		if len(vals.Levels) <= 1 {
-			errView.SetText("[red]The base level cannot be removed.[-]")
+		newLevels, delErr := DeleteParentLevel(vals.Levels)
+		if delErr != nil {
+			errView.SetText("[red]" + tview.Escape(delErr.Error()) + "[-]")
 			return
 		}
-		vals.Levels = vals.Levels[:len(vals.Levels)-1]
+		vals.Levels = newLevels
 		a.showSettingsValues(vals)
 	})
 	form.AddButton("Cancel", func() {
