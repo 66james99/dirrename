@@ -86,6 +86,44 @@ func TestReplaceLevelGrowsSlice(t *testing.T) {
 	}
 }
 
+func TestApplyBasePatternClearsUnsetParents(t *testing.T) {
+	opts := &config.Options{Levels: []string{"%year%", "%month%", "%day%"}}
+	got := applyBasePattern(opts, map[string]bool{"basepattern": true}, "%date% - %originalname%")
+
+	want := []string{"%date% - %originalname%", "", ""}
+	if len(got.Levels) != len(want) {
+		t.Fatalf("levels = %v, want %v", got.Levels, want)
+	}
+	for i := range want {
+		if got.Levels[i] != want[i] {
+			t.Fatalf("levels = %v, want %v", got.Levels, want)
+		}
+	}
+}
+
+func TestApplyBasePatternKeepsSetParents(t *testing.T) {
+	opts := &config.Options{Levels: []string{"%year%", "%month%", "%day%"}}
+	set := map[string]bool{
+		"basepattern": true,
+		"parent1":     true,
+	}
+	got := applyBasePattern(opts, set, "%date% - %originalname%")
+	if len(got.Levels) < 2 || got.Levels[0] != "%date% - %originalname%" {
+		t.Fatalf("levels = %v", got.Levels)
+	}
+	if got.Levels[1] != "%month%" {
+		t.Fatalf("parent1 = %q, want %q", got.Levels[1], "%month%")
+	}
+}
+
+func TestApplyBasePatternWithoutFlagKeepsLevels(t *testing.T) {
+	opts := &config.Options{Levels: []string{"%year%", "%month%"}}
+	got := applyBasePattern(opts, map[string]bool{}, "%date%")
+	if len(got.Levels) != 2 || got.Levels[0] != "%year%" || got.Levels[1] != "%month%" {
+		t.Fatalf("levels = %v", got.Levels)
+	}
+}
+
 func TestActiveProfileName(t *testing.T) {
 	store := &config.File{DefaultProfile: "family"}
 	if got := activeProfileName(store, "explicit"); got != "explicit" {
