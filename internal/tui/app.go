@@ -150,6 +150,7 @@ func (a *App) startScan() {
 		Root:       a.root,
 		Extensions: a.opts.MediaExtensions,
 		Workers:    a.workers,
+		SampleRate: a.opts.SampleRate,
 	}
 	go func() {
 		var lastUpdate time.Time

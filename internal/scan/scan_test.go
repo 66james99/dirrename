@@ -2,10 +2,14 @@ package scan
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/jeham/dirrename/internal/model"
 )
 
 func TestScanBuildsTreeAndReadsDates(t *testing.T) {
@@ -102,6 +106,84 @@ func TestScanCancel(t *testing.T) {
 	cancel()
 	if _, err := Scan(ctx, Options{Root: root, Extensions: []string{"jpg"}}, nil); err == nil {
 		t.Fatal("expected context cancellation")
+	}
+}
+
+func TestSampledJobsReturnsAllAtFullRate(t *testing.T) {
+	node := &model.DirNode{Path: "/tmp/x"}
+	jobs := make([]job, 3)
+	for i := range jobs {
+		jobs[i] = job{path: fmt.Sprintf("/tmp/x/f%d.jpg", i), node: node}
+	}
+	if got := len(sampledJobs(jobs, 100)); got != 3 {
+		t.Fatalf("full rate sampled %d jobs, want 3", got)
+	}
+}
+
+func TestSampledJobsSamplesLargeGroup(t *testing.T) {
+	node := &model.DirNode{Path: "/tmp/x"}
+	jobs := make([]job, 25)
+	for i := range jobs {
+		jobs[i] = job{path: fmt.Sprintf("/tmp/x/f%d.jpg", i), node: node}
+	}
+	got := sampledJobs(jobs, 10)
+	if len(got) > 10 {
+		t.Fatalf("sampled %d jobs, want at most 10", len(got))
+	}
+	if len(got) < 2 {
+		t.Fatalf("sampled %d jobs, want at least newest and oldest", len(got))
+	}
+	first := filepath.Base(got[0].path)
+	last := filepath.Base(got[len(got)-1].path)
+	if first != "f0.jpg" || last != "f24.jpg" {
+		t.Fatalf("sample endpoints = %s, %s", first, last)
+	}
+}
+
+func TestSampledJobsSmallGroupNotSampled(t *testing.T) {
+	node := &model.DirNode{Path: "/tmp/x"}
+	jobs := make([]job, 3)
+	for i := range jobs {
+		jobs[i] = job{path: fmt.Sprintf("/tmp/x/f%d.jpg", i), node: node}
+	}
+	if got := len(sampledJobs(jobs, 10)); got != 3 {
+		t.Fatalf("small group sampled %d jobs, want all 3", got)
+	}
+}
+
+func TestScanSamplingReadsSubset(t *testing.T) {
+	root := t.TempDir()
+	mustMkdir(t, filepath.Join(root, "day1"))
+	var reads int
+	var mu sync.Mutex
+	dateReader := func(path string) (time.Time, bool, error) {
+		mu.Lock()
+		reads++
+		mu.Unlock()
+		return time.Date(2023, time.March, 7, 12, 0, 0, 0, time.UTC), true, nil
+	}
+	for i := 0; i < 12; i++ {
+		writeFile(t, filepath.Join(root, "day1", fmt.Sprintf("f%d.jpg", i)))
+	}
+
+	res, err := Scan(context.Background(), Options{
+		Root:       root,
+		Extensions: []string{"jpg"},
+		Workers:    2,
+		SampleRate: 10,
+		DateReader: dateReader,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.MediaFiles != 12 {
+		t.Fatalf("media files = %d, want 12 (sampling is read-only)", res.MediaFiles)
+	}
+	mu.Lock()
+	readCount := reads
+	mu.Unlock()
+	if readCount > 10 {
+		t.Fatalf("sampled reads = %d, want at most 10", readCount)
 	}
 }
 

@@ -114,6 +114,19 @@ func TestValidateRejectsBadSettings(t *testing.T) {
 	if err := Validate(opts); err == nil {
 		t.Fatal("expected strip error")
 	}
+	if err := Validate(Defaults()); err != nil {
+		t.Fatalf("default settings should validate: %v", err)
+	}
+	badRate := Defaults()
+	badRate.SampleRate = 0
+	if err := Validate(badRate); err == nil {
+		t.Fatal("expected sample rate error")
+	}
+	badRate = Defaults()
+	badRate.SampleRate = 101
+	if err := Validate(badRate); err == nil {
+		t.Fatal("expected sample rate error")
+	}
 }
 
 func TestDeleteProfile(t *testing.T) {

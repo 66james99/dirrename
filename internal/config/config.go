@@ -24,6 +24,7 @@ type Profile struct {
 	OvernightOffset string   `json:"overnightOffset,omitempty"`
 	StripPrefix     string   `json:"stripPrefix,omitempty"`
 	MediaExtensions []string `json:"mediaExtensions,omitempty"`
+	SampleRate      int      `json:"sampleRate,omitempty"`
 }
 
 // File is the on-disk configuration document.
@@ -39,6 +40,7 @@ type Options struct {
 	Overnight       time.Duration
 	StripPrefix     string
 	MediaExtensions []string
+	SampleRate      int // 1-100 percent; 100 reads every file
 }
 
 // Defaults returns the built-in settings.
@@ -52,6 +54,7 @@ func Defaults() Options {
 		Overnight:       0,
 		StripPrefix:     "",
 		MediaExtensions: media.DefaultExtensions(),
+		SampleRate:      10,
 	}
 }
 
@@ -165,6 +168,9 @@ func (f *File) Resolve(profileName string) (Options, error) {
 		}
 		opts.Overnight = d
 	}
+	if profile.SampleRate != 0 {
+		opts.SampleRate = profile.SampleRate
+	}
 	return opts, Validate(opts)
 }
 
@@ -189,6 +195,9 @@ func Validate(opts Options) error {
 	}
 	if _, err := media.NormalizeExtensions(opts.MediaExtensions); err != nil {
 		return err
+	}
+	if opts.SampleRate < 1 || opts.SampleRate > 100 {
+		return fmt.Errorf("sample rate must be between 1 and 100 percent")
 	}
 	return nil
 }
@@ -231,6 +240,7 @@ func ProfileFromOptions(opts Options) Profile {
 		OvernightOffset: FormatOvernight(opts.Overnight),
 		StripPrefix:     opts.StripPrefix,
 		MediaExtensions: append([]string(nil), opts.MediaExtensions...),
+		SampleRate:      opts.SampleRate,
 	}
 }
 

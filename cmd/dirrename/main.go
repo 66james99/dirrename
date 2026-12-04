@@ -49,6 +49,7 @@ func run(args []string) error {
 	overnight := fs.String("overnight", "", "treat captures before this time (e.g. 4h) as the previous day")
 	stripPrefix := fs.String("strip-prefix", "", "regular expression removed from names before %originalname%")
 	extensions := fs.String("extensions", "", "comma-separated media extensions (empty = defaults)")
+	sampleRate := fs.Int("sample-rate", 0, "media sampling rate percent (1-100; 100 reads every file)")
 	profile := fs.String("profile", "", "load a saved profile")
 	saveProfile := fs.String("save-profile", "", "save the resolved settings as a profile and exit")
 	listProfiles := fs.Bool("list-profiles", false, "list saved profiles and exit")
@@ -191,6 +192,12 @@ Examples:
 		}
 		opts.MediaExtensions = exts
 	}
+	if set["sample-rate"] {
+		if *sampleRate < 1 || *sampleRate > 100 {
+			return fmt.Errorf("sample rate must be between 1 and 100 percent")
+		}
+		opts.SampleRate = *sampleRate
+	}
 	if err := config.Validate(opts); err != nil {
 		return err
 	}
@@ -272,6 +279,7 @@ func runDry(root string, opts config.Options, workers int, verbose bool) error {
 		Root:       root,
 		Extensions: opts.MediaExtensions,
 		Workers:    workers,
+		SampleRate: opts.SampleRate,
 	}, func(p scan.Progress) {
 		if !verbose || time.Since(last) < 100*time.Millisecond {
 			return
