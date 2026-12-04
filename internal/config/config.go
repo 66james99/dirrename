@@ -55,6 +55,20 @@ func Defaults() Options {
 	}
 }
 
+// RenameDepth returns the number of configured rename levels (the base level
+// plus any parent levels). It is also the directory scan depth the tool
+// recurses into.
+func (o Options) RenameDepth() int {
+	depth := 0
+	for _, level := range o.Levels {
+		if strings.TrimSpace(level) == "" {
+			continue
+		}
+		depth++
+	}
+	return depth
+}
+
 // DefaultPath returns the per-user configuration path.
 func DefaultPath() (string, error) {
 	dir, err := os.UserConfigDir()

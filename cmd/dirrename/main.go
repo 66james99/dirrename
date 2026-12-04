@@ -286,9 +286,10 @@ func runDry(root string, opts config.Options, workers int, verbose bool) error {
 
 	var last time.Time
 	res, err := scan.Scan(ctx, scan.Options{
-		Root:       root,
-		Extensions: opts.MediaExtensions,
-		Workers:    workers,
+		Root:         root,
+		Extensions:   opts.MediaExtensions,
+		Workers:      workers,
+		MaxScanDepth: opts.RenameDepth(),
 	}, func(p scan.Progress) {
 		if !verbose || time.Since(last) < 100*time.Millisecond {
 			return

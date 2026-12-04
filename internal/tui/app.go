@@ -147,9 +147,10 @@ func (a *App) startScan() {
 	a.updateStatus()
 
 	opts := scan.Options{
-		Root:       a.root,
-		Extensions: a.opts.MediaExtensions,
-		Workers:    a.workers,
+		Root:         a.root,
+		Extensions:   a.opts.MediaExtensions,
+		Workers:      a.workers,
+		MaxScanDepth: a.opts.RenameDepth(),
 	}
 	go func() {
 		var lastUpdate time.Time
@@ -356,6 +357,7 @@ func (a *App) updateSettings() {
 	}
 	lines = append(lines, fmt.Sprintf("[yellow]Overnight:[-] %s   [yellow]Strip:[-] %s",
 		config.FormatOvernight(a.opts.Overnight), tview.Escape(strip)))
+	lines = append(lines, fmt.Sprintf("[gray]Scan depth: %d[-]", a.opts.RenameDepth()))
 	lines = append(lines, "[gray]E edit settings  R rescan  S save profile  L load profile  F9 rename  ? help[-]")
 
 	a.settingsView.SetText(strings.Join(lines, "\n"))
