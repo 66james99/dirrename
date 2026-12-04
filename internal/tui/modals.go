@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -19,6 +20,7 @@ type settingsValues struct {
 	Overnight  string
 	Strip      string
 	Extensions string
+	SampleRate int
 }
 
 func (a *App) showModal(p tview.Primitive) {
@@ -94,6 +96,7 @@ func (a *App) showSettings() {
 		Overnight:  config.FormatOvernight(a.opts.Overnight),
 		Strip:      a.opts.StripPrefix,
 		Extensions: strings.Join(a.opts.MediaExtensions, ", "),
+		SampleRate: a.opts.SampleRate,
 	})
 }
 
@@ -116,6 +119,7 @@ func (a *App) showSettingsValues(v settingsValues) {
 	form.AddInputField("Overnight", v.Overnight, 0, nil, nil)
 	form.AddInputField("Strip regex", v.Strip, 0, nil, nil)
 	form.AddInputField("Media ext", v.Extensions, 0, nil, nil)
+	form.AddInputField("Sample rate", strconv.Itoa(v.SampleRate), 0, nil, nil)
 	form.AddTextView("Hint", "[gray]Apply re-plans from the scan cache. Rescan re-reads files.[-]", 0, 1, true, false)
 
 	errView := tview.NewTextView().SetDynamicColors(true)
@@ -165,22 +169,27 @@ func (a *App) showSettingsValues(v settingsValues) {
 		AddItem(form, 0, 1, true).
 		AddItem(errView, 2, 0, false)
 	wrapper.SetBorder(true).SetTitle(" Edit settings ")
-	a.showCentered(wrapper, 82, len(v.Levels)+10)
+	a.showCentered(wrapper, 82, len(v.Levels)+11)
 }
 
 func readSettingsForm(form *tview.Form, levelCount int) (settingsValues, error) {
-	if form.GetFormItemCount() < levelCount+3 {
+	if form.GetFormItemCount() < levelCount+4 {
 		return settingsValues{}, fmt.Errorf("settings form is incomplete")
 	}
 	levels := make([]string, levelCount)
 	for i := 0; i < levelCount; i++ {
 		levels[i] = inputText(form, i)
 	}
+	sampleRate, err := strconv.Atoi(inputText(form, levelCount+3))
+	if err != nil {
+		return settingsValues{}, fmt.Errorf("sample rate must be a number between 1 and 100")
+	}
 	return settingsValues{
 		Levels:     levels,
 		Overnight:  inputText(form, levelCount),
 		Strip:      inputText(form, levelCount+1),
 		Extensions: inputText(form, levelCount+2),
+		SampleRate: sampleRate,
 	}, nil
 }
 
@@ -215,17 +224,19 @@ func (a *App) commitSettingsForm(form *tview.Form, levelCount int, errView *tvie
 		Overnight:       overnight,
 		StripPrefix:     vals.Strip,
 		MediaExtensions: exts,
+		SampleRate:      vals.SampleRate,
 	}
 	if err := config.Validate(opts); err != nil {
 		errView.SetText("[red]" + tview.Escape(err.Error()) + "[-]")
 		return
 	}
 	extChanged := !equalStrings(a.opts.MediaExtensions, opts.MediaExtensions)
+	sampleRateChanged := opts.SampleRate != a.opts.SampleRate
 	a.opts = opts
 	a.profileName = ""
 	a.closeModal()
 	a.updateSettings()
-	if forceRescan || extChanged {
+	if forceRescan || extChanged || sampleRateChanged {
 		a.startScan()
 	} else {
 		a.replan("")
