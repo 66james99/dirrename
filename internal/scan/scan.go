@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -23,12 +24,24 @@ type Options struct {
 	Root       string
 	Extensions []string
 	Workers    int
+	// SampleRate is the sampling percentage (1-100) used when reading media
+	// dates. 100 reads every file in a directory group; lower values sample.
+	// The default is 10.
+	SampleRate int
 	// MaxScanDepth is the maximum directory depth to scan. Zero means unlimited.
 	// Directory depth starts at the root (0) and increases per nesting level.
 	MaxScanDepth int
 	// DateReader is injectable for tests. It defaults to media.CaptureTime.
 	DateReader func(path string) (time.Time, bool, error)
 }
+
+// DefaultSampleRate is the default sampling percentage used when reading media
+// capture dates.
+const DefaultSampleRate = 10
+
+// MinSampledImages is the minimum number of images that must be sampled in a
+// directory, including the newest and oldest, before the sample rate is raised.
+const MinSampledImages = 10
 
 // Progress is delivered periodically during a scan.
 type Progress struct {
@@ -60,6 +73,84 @@ type fileResult struct {
 	time time.Time
 	ok   bool
 	err  error
+}
+
+// sampledJobs applies the configured sample rate to media jobs, grouping them
+// by owning directory. Directories with a single media file are never sampled.
+func sampledJobs(jobs []job, rate int) []job {
+	if rate <= 0 {
+		rate = DefaultSampleRate
+	}
+	if rate >= 100 || len(jobs) == 0 {
+		return jobs
+	}
+
+	groups := make(map[string][]job)
+	for _, j := range jobs {
+		groups[j.node.Path] = append(groups[j.node.Path], j)
+	}
+	ownerPaths := make([]string, 0, len(groups))
+	for path := range groups {
+		ownerPaths = append(ownerPaths, path)
+	}
+	sort.Strings(ownerPaths)
+
+	out := make([]job, 0, len(jobs))
+	for _, owner := range ownerPaths {
+		group := groups[owner]
+		if len(group) > 0 {
+			group[0].node.MediaCount = len(group)
+		}
+		for _, j := range sampleGroup(group, rate) {
+			out = append(out, j)
+		}
+	}
+	return out
+}
+
+// sampleGroup selects a subset of jobs from one directory group. The sample
+// includes the newest and oldest entries and enough additional entries to reach
+// MinSampledImages, or the full group when the group is small.
+func sampleGroup(group []job, rate int) []job {
+	n := len(group)
+	if n <= 1 {
+		return group
+	}
+	r := rate
+	if r < 1 {
+		r = DefaultSampleRate
+	}
+	if r > 100 {
+		r = 100
+	}
+	count := int(math.Ceil(float64(n) * float64(r) / 100.0))
+	if count < MinSampledImages {
+		count = MinSampledImages
+	}
+	if count > n {
+		count = n
+	}
+	if count >= n {
+		return group
+	}
+	if count < 2 {
+		return group[:1]
+	}
+	idxs := []int{0, n - 1}
+	for k := 2; k < count; k++ {
+		idxs = append(idxs, int(math.Round(float64(k)*float64(n-1)/float64(count-1))))
+	}
+	sort.Ints(idxs)
+	seen := make(map[int]bool, len(idxs))
+	out := make([]job, 0, len(idxs))
+	for _, i := range idxs {
+		if i < 0 || i >= n || seen[i] {
+			continue
+		}
+		seen[i] = true
+		out = append(out, group[i])
+	}
+	return out
 }
 
 // dirDepth returns the nesting depth of path relative to root. The root itself
@@ -217,7 +308,7 @@ func Scan(ctx context.Context, opts Options, progress func(Progress)) (*Result, 
 		}()
 		go func() {
 			defer close(jobCh)
-			for _, j := range jobs {
+			for _, j := range sampledJobs(jobs, opts.SampleRate) {
 				select {
 				case jobCh <- j:
 				case <-ctx.Done():
@@ -231,7 +322,6 @@ func Scan(ctx context.Context, opts Options, progress func(Progress)) (*Result, 
 			if node == nil {
 				continue
 			}
-			node.MediaCount++
 			prog.Files++
 			prog.Current = r.path
 			if r.err != nil {
